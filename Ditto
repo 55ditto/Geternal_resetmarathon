@@ -1,0 +1,192 @@
+import React, { useCallback, useMemo, useRef, useState } from "react"; import { DragDropContext, Droppable, Draggable } from "react-beautiful-dnd"; import html2canvas from "html2canvas"; import { v4 as uuid } from "uuid"; import { motion } from "framer-motion"; import { Download, Plus, RotateCcw, ImagePlus, Trash2, Edit2 } from "lucide-react";
+
+// ---------- Utilities ---------- const tierColors = [ "#ef4444", // red-500 (S) "#f97316", // orange-500 (A) "#eab308", // yellow-500 (B) "#22c55e", // green-500 (C) "#3b82f6", // blue-500 (D) "#a855f7", // purple-500 (extra) "#06b6d4", // cyan-500 (extra) ];
+
+const defaultTiers = () => [ { id: uuid(), label: "S", color: tierColors[0], items: [] }, { id: uuid(), label: "A", color: tierColors[1], items: [] }, { id: uuid(), label: "B", color: tierColors[2], items: [] }, { id: uuid(), label: "C", color: tierColors[3], items: [] }, { id: uuid(), label: "D", color: tierColors[4], items: [] }, ];
+
+function classNames(...args) { return args.filter(Boolean).join(" "); }
+
+// ---------- Component ---------- export default function TierMakerApp() { const [tiers, setTiers] = useState(defaultTiers); const [pool, setPool] = useState([]); // unranked items const [editingTierId, setEditingTierId] = useState(null); const boardRef = useRef(null); const fileInputRef = useRef(null);
+
+const handleFiles = useCallback(async (files) => { const arr = Array.from(files).filter((f) => f.type.startsWith("image/")); const newItems = await Promise.all( arr.map( (file) => new Promise((resolve) => { const reader = new FileReader(); reader.onload = () => resolve({ id: uuid(), src: reader.result }); reader.readAsDataURL(file); }) ) ); setPool((prev) => [...prev, ...newItems]); }, []);
+
+const onDropUpload = useCallback( (e) => { e.preventDefault(); e.stopPropagation(); const files = e.dataTransfer?.files; if (files && files.length) handleFiles(files); }, [handleFiles] );
+
+const onDragOverUpload = (e) => { e.preventDefault(); };
+
+const addRow = () => { const color = tierColors[(tiers.length + 1) % tierColors.length]; setTiers((t) => [ ...t, { id: uuid(), label: Tier ${t.length + 1}, color, items: [] }, ]); };
+
+const removeRow = (id) => { setTiers((prev) => prev.filter((t) => t.id !== id)); };
+
+const resetAll = () => { setTiers(defaultTiers()); setPool([]); };
+
+const downloadPNG = async () => { if (!boardRef.current) return; const canvas = await html2canvas(boardRef.current, { backgroundColor: "#0b1020", scale: 2, useCORS: true, }); const dataUrl = canvas.toDataURL("image/png"); const link = document.createElement("a"); link.href = dataUrl; link.download = tierlist-${Date.now()}.png; link.click(); };
+
+// DnD helpers const getListByDroppableId = (id) => { if (id === "pool") return { kind: "pool", items: pool }; const tier = tiers.find((t) => t.id === id); return { kind: "tier", tier, items: tier?.items ?? [] }; };
+
+const updateListByDroppableId = (id, newItems) => { if (id === "pool") { setPool(newItems); return; } setTiers((prev) => prev.map((t) => (t.id === id ? { ...t, items: newItems } : t))); };
+
+const onDragEnd = (result) => { const { destination, source } = result; if (!destination) return;
+
+const src = getListByDroppableId(source.droppableId).items.slice();
+const dst = getListByDroppableId(destination.droppableId).items.slice();
+
+const [moved] = src.splice(source.index, 1);
+dst.splice(destination.index, 0, moved);
+
+updateListByDroppableId(source.droppableId, src);
+updateListByDroppableId(destination.droppableId, dst);
+
+};
+
+const totalCount = useMemo(() => pool.length + tiers.reduce((a, t) => a + t.items.length, 0), [pool, tiers]);
+
+return ( <div className="min-h-screen bg-slate-950 text-slate-100"> <header className="sticky top-0 z-20 backdrop-blur bg-slate-950/70 border-b border-slate-800"> <div className="max-w-6xl mx-auto px-4 py-3 flex items-center gap-3"> <span className="text-xl font-bold tracking-tight">TierMaker — React</span> <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800/80 border border-slate-700">{totalCount} items</span> <div className="ml-auto flex items-center gap-2"> <button onClick={() => fileInputRef.current?.click()} className="inline-flex items-center gap-2 px-3 py-2 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 shadow-sm" > <ImagePlus className="w-4 h-4" /> Add Images </button> <button
+onClick={addRow}
+className="inline-flex items-center gap-2 px-3 py-2 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 shadow-sm"
+> <Plus className="w-4 h-4" /> Add Row </button> <button
+onClick={downloadPNG}
+className="inline-flex items-center gap-2 px-3 py-2 rounded-2xl bg-indigo-600 hover:bg-indigo-500 shadow"
+> <Download className="w-4 h-4" /> Export PNG </button> <button
+onClick={resetAll}
+className="inline-flex items-center gap-2 px-3 py-2 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700"
+> <RotateCcw className="w-4 h-4" /> Reset </button> </div> <input type="file" accept="image/*" multiple ref={fileInputRef} className="hidden" onChange={(e) => e.target.files && handleFiles(e.target.files)} /> </div> </header>
+
+<main className="max-w-6xl mx-auto px-4 py-6">
+    {/* Upload Dropzone */}
+    <motion.div
+      onDrop={onDropUpload}
+      onDragOver={onDragOverUpload}
+      whileHover={{ scale: 1.01 }}
+      className="mb-4 rounded-2xl border-2 border-dashed border-slate-700/80 bg-slate-900/60 p-6 text-center"
+    >
+      <p className="text-sm text-slate-300">
+        Drag & drop images here, or use <span className="font-semibold">Add Images</span>.
+      </p>
+    </motion.div>
+
+    {/* Board */}
+    <div ref={boardRef} className="rounded-2xl overflow-hidden ring-1 ring-slate-800 shadow-2xl">
+      <DragDropContext onDragEnd={onDragEnd}>
+        {/* Tiers */}
+        {tiers.map((tier) => (
+          <div key={tier.id} className="flex items-stretch">
+            <div
+              className="w-28 flex items-center justify-between gap-1 px-3 text-slate-100 font-bold"
+              style={{ backgroundColor: tier.color }}
+            >
+              {editingTierId === tier.id ? (
+                <input
+                  autoFocus
+                  defaultValue={tier.label}
+                  onBlur={(e) => {
+                    const value = e.target.value || tier.label;
+                    setTiers((prev) => prev.map((t) => (t.id === tier.id ? { ...t, label: value } : t)));
+                    setEditingTierId(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                  }}
+                  className="bg-white/20 text-white placeholder-white/70 rounded px-1 py-0.5 w-20 outline-none"
+                />
+              ) : (
+                <div className="flex items-center gap-2 w-full">
+                  <span>{tier.label}</span>
+                  <button
+                    onClick={() => setEditingTierId(tier.id)}
+                    className="ml-auto opacity-80 hover:opacity-100"
+                    title="Rename tier"
+                  >
+                    <Edit2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => removeRow(tier.id)}
+                    className="opacity-80 hover:opacity-100"
+                    title="Remove tier"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <Droppable droppableId={tier.id} direction="horizontal">
+              {(provided, snapshot) => (
+                <div
+                  ref={provided.innerRef}
+                  {...provided.droppableProps}
+                  className={classNames(
+                    "flex-1 min-h-[96px] p-3 gap-3 flex flex-wrap items-center",
+                    snapshot.isDraggingOver ? "bg-slate-900" : "bg-slate-950"
+                  )}
+                >
+                  {tier.items.map((item, idx) => (
+                    <Draggable key={item.id} draggableId={item.id} index={idx}>
+                      {(prov, snap) => (
+                        <div
+                          ref={prov.innerRef}
+                          {...prov.draggableProps}
+                          {...prov.dragHandleProps}
+                          className={classNames(
+                            "w-24 h-24 rounded-xl overflow-hidden border border-slate-700/80 shadow",
+                            snap.isDragging && "ring-2 ring-indigo-400"
+                          )}
+                        >
+                          <img src={item.src} alt="" className="w-full h-full object-cover" />
+                        </div>
+                      )}
+                    </Draggable>
+                  ))}
+                  {provided.placeholder}
+                </div>
+              )}
+            </Droppable>
+          </div>
+        ))}
+
+        {/* Pool row */}
+        <div className="flex items-stretch">
+          <div className="w-28 flex items-center justify-center px-3 font-bold text-slate-100 bg-slate-800">POOL</div>
+          <Droppable droppableId="pool" direction="horizontal">
+            {(provided, snapshot) => (
+              <div
+                ref={provided.innerRef}
+                {...provided.droppableProps}
+                className={classNames(
+                  "flex-1 min-h-[96px] p-3 gap-3 flex flex-wrap items-center",
+                  snapshot.isDraggingOver ? "bg-slate-900" : "bg-slate-950"
+                )}
+              >
+                {pool.map((item, idx) => (
+                  <Draggable key={item.id} draggableId={item.id} index={idx}>
+                    {(prov, snap) => (
+                      <div
+                        ref={prov.innerRef}
+                        {...prov.draggableProps}
+                        {...prov.dragHandleProps}
+                        className={classNames(
+                          "relative w-24 h-24 rounded-xl overflow-hidden border border-slate-700/80 shadow",
+                          snap.isDragging && "ring-2 ring-indigo-400"
+                        )}
+                      >
+                        <img src={item.src} alt="" className="w-full h-full object-cover" />
+                      </div>
+                    )}
+                  </Draggable>
+                ))}
+                {provided.placeholder}
+              </div>
+            )}
+          </Droppable>
+        </div>
+      </DragDropContext>
+    </div>
+
+    <p className="mt-4 text-xs text-slate-400">
+      Tip: You can also paste images from clipboard while the page is focused.
+    </p>
+  </main>
+</div>
+
+); }
+
